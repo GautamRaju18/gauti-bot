@@ -2,6 +2,9 @@
 import { useState, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { Message, useChatContext } from "@/context/chatContext";
@@ -81,11 +84,26 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   );
 }
 
+// ── LaTeX delimiter normalizer ────────────────────────────────────────────────
+// Models commonly emit LaTeX using \( ... \) (inline) and \[ ... \] (display)
+// delimiters. CommonMark treats backslash + punctuation as an escape sequence,
+// so by the time react-markdown's parser sees `\(`, the backslash is already
+// gone — leaving bare `(...)` that no math plugin can recognize. We normalize
+// these (and bare $$ / $ which already work) to remark-math's expected
+// `$...$` / `$$...$$` syntax *before* the markdown parser runs, so the
+// delimiters survive intact.
+function normalizeLatexDelimiters(text: string): string {
+  return text
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_m, expr: string) => `$$${expr}$$`)
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_m, expr: string) => `$${expr}$`);
+}
+
 // ── Markdown renderer ─────────────────────────────────────────────────────────
 export function BotContent({ content }: { content: string }) {
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[rehypeKatex]}
       components={{
         h1: ({ children }) => <h1 className="text-lg font-bold mt-3 mb-1 first:mt-0" style={{ color: "var(--c-text)" }}>{children}</h1>,
         h2: ({ children }) => <h2 className="text-base font-semibold mt-3 mb-1 first:mt-0" style={{ color: "var(--c-text)" }}>{children}</h2>,
@@ -148,7 +166,7 @@ export function BotContent({ content }: { content: string }) {
         ),
       }}
     >
-      {content}
+      {normalizeLatexDelimiters(content)}
     </ReactMarkdown>
   );
 }
