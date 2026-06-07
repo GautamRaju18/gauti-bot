@@ -1,10 +1,127 @@
 "use client";
-import { useState, useRef } from "react";
+import { useState, useRef, type RefObject } from "react";
 import { Plus, Search, Trash2, MessageSquare, Sparkles, Pin, PinOff, Pencil, X } from "lucide-react";
-import { useChatContext } from "@/context/chatContext";
-import { getModel } from "@/lib/models";
+import { useChatContext, type Conversation } from "@/context/chatContext";
+import { getModel, type ModelConfig } from "@/lib/models";
 import { ThemeSelector } from "./themeSelector";
 import { AuthButton } from "./authButton";
+
+// ── Conversation list item ────────────────────────────────────────────────────
+// IMPORTANT: defined OUTSIDE Sidebar. Defining it inside the component body
+// would create a brand-new function (and thus a brand-new component type) on
+// every render — and since typing into the rename input changes state on every
+// keystroke, React would unmount/remount the <input> each time, dropping focus
+// after a single character.
+function ConvItem({
+  conv,
+  isActive,
+  isEditing,
+  model,
+  editTitle,
+  setEditTitle,
+  editInputRef,
+  commitRename,
+  cancelRename,
+  startRename,
+  setCurrentConversation,
+  togglePin,
+}: {
+  conv: Conversation;
+  isActive: boolean;
+  isEditing: boolean;
+  model: ModelConfig | undefined;
+  editTitle: string;
+  setEditTitle: (title: string) => void;
+  editInputRef: RefObject<HTMLInputElement | null>;
+  commitRename: () => void;
+  cancelRename: () => void;
+  startRename: (id: string, title: string) => void;
+  setCurrentConversation: (id: string) => void;
+  togglePin: (id: string) => void;
+}) {
+  return (
+    <div
+      className="group relative flex items-start w-full rounded-lg mb-0.5 transition-colors"
+      style={{
+        backgroundColor: isActive ? "var(--c-surface)" : "transparent",
+      }}
+    >
+      {/* Main click area */}
+      <button
+        onClick={() => !isEditing && setCurrentConversation(conv.id)}
+        onDoubleClick={() => startRename(conv.id, conv.title)}
+        className="flex-1 min-w-0 text-left px-3 py-2 rounded-lg"
+        style={{ color: isActive ? "var(--c-text)" : "var(--c-muted)" }}
+        onMouseEnter={e => {
+          if (!isActive) {
+            (e.currentTarget.closest(".group") as HTMLElement).style.backgroundColor = "var(--c-hover)";
+            (e.currentTarget as HTMLElement).style.color = "var(--c-text)";
+          }
+        }}
+        onMouseLeave={e => {
+          if (!isActive) {
+            (e.currentTarget.closest(".group") as HTMLElement).style.backgroundColor = "transparent";
+            (e.currentTarget as HTMLElement).style.color = "var(--c-muted)";
+          }
+        }}
+      >
+        <div className="flex items-center gap-2 pr-10">
+          {conv.pinned
+            ? <Pin className="w-3 h-3 shrink-0 opacity-60" style={{ color: "var(--c-accent)" }} />
+            : <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-50" />
+          }
+
+          {isEditing ? (
+            <input
+              ref={editInputRef}
+              value={editTitle}
+              onChange={e => setEditTitle(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={e => {
+                if (e.key === "Enter") commitRename();
+                if (e.key === "Escape") cancelRename();
+              }}
+              onClick={e => e.stopPropagation()}
+              className="flex-1 min-w-0 text-sm bg-transparent border-none outline-none"
+              style={{ color: "var(--c-text)" }}
+            />
+          ) : (
+            <span className="text-sm truncate">{conv.title}</span>
+          )}
+        </div>
+        {model && (
+          <p className="text-[10px] ml-5 mt-0.5 truncate" style={{ color: "var(--c-muted)" }}>
+            {model.displayName}
+          </p>
+        )}
+      </button>
+
+      {/* Action buttons — shown on hover */}
+      {!isEditing && (
+        <div
+          className="absolute right-1 top-1.5 hidden group-hover:flex items-center gap-0.5"
+        >
+          <button
+            onClick={e => { e.stopPropagation(); startRename(conv.id, conv.title); }}
+            title="Rename"
+            className="w-5 h-5 flex items-center justify-center rounded opacity-60 hover:opacity-100 transition-opacity"
+            style={{ color: "var(--c-muted)" }}
+          >
+            <Pencil className="w-3 h-3" />
+          </button>
+          <button
+            onClick={e => { e.stopPropagation(); togglePin(conv.id); }}
+            title={conv.pinned ? "Unpin" : "Pin to top"}
+            className="w-5 h-5 flex items-center justify-center rounded opacity-60 hover:opacity-100 transition-opacity"
+            style={{ color: conv.pinned ? "var(--c-accent)" : "var(--c-muted)" }}
+          >
+            {conv.pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function Sidebar() {
   const {
@@ -44,92 +161,27 @@ export function Sidebar() {
     setEditingId(null);
   }
 
-  function ConvItem({ conv }: { conv: typeof conversations[0] }) {
-    const isActive  = conv.id === currentConversation.id;
-    const isEditing = editingId === conv.id;
-    const model     = getModel(conv.modelId, customModels);
+  function cancelRename() {
+    setEditingId(null);
+  }
 
+  function renderConvItem(conv: typeof conversations[0]) {
     return (
-      <div
-        className="group relative flex items-start w-full rounded-lg mb-0.5 transition-colors"
-        style={{
-          backgroundColor: isActive ? "var(--c-surface)" : "transparent",
-        }}
-      >
-        {/* Main click area */}
-        <button
-          onClick={() => !isEditing && setCurrentConversation(conv.id)}
-          onDoubleClick={() => startRename(conv.id, conv.title)}
-          className="flex-1 min-w-0 text-left px-3 py-2 rounded-lg"
-          style={{ color: isActive ? "var(--c-text)" : "var(--c-muted)" }}
-          onMouseEnter={e => {
-            if (!isActive) {
-              (e.currentTarget.closest(".group") as HTMLElement).style.backgroundColor = "var(--c-hover)";
-              (e.currentTarget as HTMLElement).style.color = "var(--c-text)";
-            }
-          }}
-          onMouseLeave={e => {
-            if (!isActive) {
-              (e.currentTarget.closest(".group") as HTMLElement).style.backgroundColor = "transparent";
-              (e.currentTarget as HTMLElement).style.color = "var(--c-muted)";
-            }
-          }}
-        >
-          <div className="flex items-center gap-2 pr-10">
-            {conv.pinned
-              ? <Pin className="w-3 h-3 shrink-0 opacity-60" style={{ color: "var(--c-accent)" }} />
-              : <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-50" />
-            }
-
-            {isEditing ? (
-              <input
-                ref={editInputRef}
-                value={editTitle}
-                onChange={e => setEditTitle(e.target.value)}
-                onBlur={commitRename}
-                onKeyDown={e => {
-                  if (e.key === "Enter") commitRename();
-                  if (e.key === "Escape") setEditingId(null);
-                }}
-                onClick={e => e.stopPropagation()}
-                className="flex-1 min-w-0 text-sm bg-transparent border-none outline-none"
-                style={{ color: "var(--c-text)" }}
-              />
-            ) : (
-              <span className="text-sm truncate">{conv.title}</span>
-            )}
-          </div>
-          {model && (
-            <p className="text-[10px] ml-5 mt-0.5 truncate" style={{ color: "var(--c-muted)" }}>
-              {model.displayName}
-            </p>
-          )}
-        </button>
-
-        {/* Action buttons — shown on hover */}
-        {!isEditing && (
-          <div
-            className="absolute right-1 top-1.5 hidden group-hover:flex items-center gap-0.5"
-          >
-            <button
-              onClick={e => { e.stopPropagation(); startRename(conv.id, conv.title); }}
-              title="Rename"
-              className="w-5 h-5 flex items-center justify-center rounded opacity-60 hover:opacity-100 transition-opacity"
-              style={{ color: "var(--c-muted)" }}
-            >
-              <Pencil className="w-3 h-3" />
-            </button>
-            <button
-              onClick={e => { e.stopPropagation(); togglePin(conv.id); }}
-              title={conv.pinned ? "Unpin" : "Pin to top"}
-              className="w-5 h-5 flex items-center justify-center rounded opacity-60 hover:opacity-100 transition-opacity"
-              style={{ color: conv.pinned ? "var(--c-accent)" : "var(--c-muted)" }}
-            >
-              {conv.pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
-            </button>
-          </div>
-        )}
-      </div>
+      <ConvItem
+        key={conv.id}
+        conv={conv}
+        isActive={conv.id === currentConversation.id}
+        isEditing={editingId === conv.id}
+        model={getModel(conv.modelId, customModels)}
+        editTitle={editTitle}
+        setEditTitle={setEditTitle}
+        editInputRef={editInputRef}
+        commitRename={commitRename}
+        cancelRename={cancelRename}
+        startRename={startRename}
+        setCurrentConversation={setCurrentConversation}
+        togglePin={togglePin}
+      />
     );
   }
 
@@ -223,7 +275,7 @@ export function Sidebar() {
             <p className="text-[10px] uppercase tracking-wider px-2 py-1.5 font-medium" style={{ color: "var(--c-muted)" }}>
               Pinned
             </p>
-            {pinned.map(conv => <ConvItem key={conv.id} conv={conv} />)}
+            {pinned.map(renderConvItem)}
             {unpinned.length > 0 && (
               <div className="my-1.5 border-t" style={{ borderColor: "var(--c-border)" }} />
             )}
@@ -231,7 +283,7 @@ export function Sidebar() {
         )}
 
         {/* Rest of chats */}
-        {unpinned.map(conv => <ConvItem key={conv.id} conv={conv} />)}
+        {unpinned.map(renderConvItem)}
       </div>
 
       {/* ── Theme picker ── */}
